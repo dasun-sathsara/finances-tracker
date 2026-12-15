@@ -147,6 +147,7 @@ class Account(db.Model):
 
 class Bill(db.Model):
     id = db.Column(db.Integer, primary_key=True)
+    audit_reference = db.Column(db.String(32), unique=True, nullable=True)
     account_id = db.Column(db.Integer, db.ForeignKey("account.id"), nullable=False)
     linked_income_id = db.Column(db.Integer, db.ForeignKey("income.id"), nullable=True)
     transfer_account_id = db.Column(db.Integer, db.ForeignKey("account.id"), nullable=True, index=True)
@@ -160,6 +161,20 @@ class Bill(db.Model):
 
     linked_income = db.relationship("Income", foreign_keys=[linked_income_id], uselist=False)
     transfer_account = db.relationship("Account", foreign_keys=[transfer_account_id])
+
+
+class BillChange(db.Model):
+    """An append-only record of a direct bill mutation until workspace disposal."""
+
+    __table_args__ = (db.Index("ix_bill_change_month_id_id", "month_id", "id"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    month_id = db.Column(db.Integer, db.ForeignKey("month.id", ondelete="CASCADE"), nullable=False)
+    actor_user_id = db.Column(db.Integer, nullable=False)
+    bill_reference = db.Column(db.String(32), nullable=False)
+    action = db.Column(db.String(6), nullable=False)
+    occurred_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+    summary = db.Column(db.String(160), nullable=False)
 
 
 class Income(db.Model):

@@ -11,6 +11,7 @@
       <li class="list-group-item month-list-item">
         <span>{{ month.name }}</span>
         <div class="month-actions">
+          <a class="btn btn-secondary btn-sm" href="{{ url_for('main.bill_history', month_id=month.id) }}">Bill History</a>
           <form method="post" action="{{ url_for('main.restore_month', month_id=month.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="trash_token" value="{{ month.trash_token }}">

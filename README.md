@@ -231,8 +231,13 @@ than committing them.
 
 Use **Move to Trash** to hide a month and keep its data. Open **Trash** to
 restore it with its original balances and transfers, or review and confirm
-permanent deletion. Permanent deletion removes the workspace and its records
-together.
+permanent deletion. Permanent deletion removes the workspace, its records
+and bill history together.
+
+Open **Bill History** from an active month or its entry in Trash. The history
+records direct bill creates, edits and deletions. A bill's edit form shows
+its reference after the first recorded change. Account or income deletion and
+month duplication do not generate bill history entries.
 
 ## Database upgrades
 

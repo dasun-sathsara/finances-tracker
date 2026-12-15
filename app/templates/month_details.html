@@ -23,6 +23,7 @@
       <button type="button" class="btn btn-secondary" data-bs-toggle="modal" data-bs-target="#editMonthModal">
         Rename Month
       </button>
+      <a href="{{ url_for('main.bill_history', month_id=month.id) }}" class="btn btn-secondary">Bill History</a>
       <form method="post" action="{{ url_for('main.delete_month', month_id=month.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="btn btn-secondary">Move to Trash</button>
@@ -325,6 +326,9 @@
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
               </div>
               <div class="modal-body">
+                {% if b.audit_reference %}
+                  <p class="small text-break">Bill reference <code>{{ b.audit_reference }}</code></p>
+                {% endif %}
                 <form method="post" action="{{ url_for('main.edit_bill', bill_id=b.id) }}" novalidate>
                   {% if edit_bill_form.csrf_token is defined %}
                     {{ edit_bill_form.csrf_token(id="edit-bill-" ~ b.id ~ "-csrf") }}
