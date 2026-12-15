@@ -6,10 +6,11 @@ from flask import Blueprint, abort, current_app, flash, jsonify, redirect, rende
 from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
 
+from .bill_history import bill_edit_snapshot, commit_bill_change, summarize_bill_edit
 from .extensions import db
 from .forms import AccountForm, BillForm, IncomeForm, LoginForm, MonthForm, RegistrationForm
 from .invites import consume_invite
-from .models import Account, Bill, Income, Month, RegistrationGate, User
+from .models import Account, Bill, BillChange, Income, Month, RegistrationGate, User
 from .password_checks import verify_password
 from .schema_migrations import (
     LEGACY_OWNER_PASSWORD_HASH,
@@ -325,7 +326,7 @@ def month_details(month_id):
                     )
                     db.session.add(new_income)
                     new_bill.linked_income = new_income
-                db.session.commit()
+                commit_bill_change(new_bill, month.id, "create", "Created bill.")
                 flash("Bill added.")
                 return redirect(url_for("main.month_details", month_id=month.id))
         else:
@@ -480,6 +481,21 @@ def purge_month(month_id):
     return redirect(url_for("main.trash"))
 
 
+@bp.get("/months/<int:month_id>/bill-history")
+@login_required
+def bill_history(month_id):
+    month = _owned_month_or_404(month_id, include_trashed=True)
+    changes = db.paginate(
+        db.select(BillChange)
+        .join(Month, BillChange.month_id == Month.id)
+        .where(BillChange.month_id == month_id, Month.user_id == current_user.id)
+        .order_by(BillChange.id.desc()),
+        per_page=25,
+        max_per_page=25,
+    )
+    return render_template("bill_history.html", month=month, changes=changes)
+
+
 @bp.route("/months/<int:month_id>/duplicate", methods=["POST"])
 @login_required
 def duplicate_month(month_id):
@@ -593,7 +609,7 @@ def delete_bill(bill_id):
         if inc:
             db.session.delete(inc)
     db.session.delete(bill)
-    db.session.commit()
+    commit_bill_change(bill, month_id, "delete", "Deleted bill.")
     flash("Bill deleted.")
     return redirect(url_for("main.month_details", month_id=month_id))
 
@@ -624,6 +640,7 @@ def edit_bill(bill_id):
             if destination is None:
                 abort(404)
 
+        before = bill_edit_snapshot(bill)
         # Update basic fields
         bill.name = form.name.data
         bill.amount = form.amount.data
@@ -656,7 +673,8 @@ def edit_bill(bill_id):
                     db.session.delete(inc)
                 bill.linked_income = None
 
-        db.session.commit()
+        month_id = bill.account.month_id
+        commit_bill_change(bill, month_id, "edit", summarize_bill_edit(before, bill))
         flash("Bill updated.")
         return redirect(url_for("main.month_details", month_id=bill.account.month_id))
     _flash_form_errors(form)

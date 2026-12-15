@@ -88,7 +88,7 @@ def recovery_app(app_module, tmp_path):
 @pytest.fixture
 def workspace(recovery_app):
     from app.extensions import db
-    from app.models import Account, Bill, Income, Month, User
+    from app.models import Account, Bill, BillChange, Income, Month, User
 
     with recovery_app.app_context():
         owner = User(username="owner")
@@ -107,6 +107,7 @@ def workspace(recovery_app):
             is_paid=True,
             transfer_account=destination,
             linked_income=transfer_income,
+            audit_reference="7f39eb0545154aa99d5dbb4294b0a9ae",
         )
         unpaid_bill = Bill(
             account=source,
@@ -115,6 +116,16 @@ def workspace(recovery_app):
             transfer_account=destination,
         )
         db.session.add_all([other, month, source, destination, transfer_income, salary, paid_bill, unpaid_bill])
+        db.session.flush()
+        db.session.add(
+            BillChange(
+                month_id=month.id,
+                actor_user_id=owner.id,
+                bill_reference=paid_bill.audit_reference,
+                action="create",
+                summary="Created bill.",
+            )
+        )
         db.session.commit()
         return Workspace(
             month.id,
@@ -169,7 +180,7 @@ def assert_finances_retained(app, workspace):
 
 def assert_workspace_purged(app, workspace):
     from app.extensions import db
-    from app.models import Account, Bill, Income, Month
+    from app.models import Account, Bill, BillChange, Income, Month
 
     with app.app_context():
         assert db.session.get(Month, workspace.month) is None
@@ -179,6 +190,7 @@ def assert_workspace_purged(app, workspace):
         assert db.session.get(Bill, workspace.unpaid_bill) is None
         assert db.session.get(Income, workspace.transfer_income) is None
         assert db.session.get(Income, workspace.salary) is None
+        assert db.session.scalar(db.select(BillChange).where(BillChange.month_id == workspace.month)) is None
 
 
 def rendered_balances(response):
@@ -217,12 +229,15 @@ def test_trash_hides_workspaces_and_restore_preserves_balances(recovery_app, wor
     trash = client.get(TRASH)
     assert MONTH_NAME in trash.get_data(as_text=True)
     assert_finances_retained(recovery_app, workspace)
+    history_path = f"{workspace.details}/bill-history"
+    assert "Created bill." in client.get(history_path).get_data(as_text=True)
 
     restore = form_fields(trash, workspace.restore)
     assert client.post(workspace.restore, data={"trash_token": restore["trash_token"]}).status_code == 400
     assert client.post(workspace.restore, data=restore).status_code == 302
     assert sorted(rendered_balances(client.get(workspace.details))) == expected_balances
     assert_finances_retained(recovery_app, workspace)
+    assert "Created bill." in client.get(history_path).get_data(as_text=True)
     assert MONTH_NAME not in client.get(TRASH).get_data(as_text=True)
 
 
