@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
+from secrets import token_urlsafe
 
 from flask_login import UserMixin
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .extensions import db, login_manager
+from .extensions import db
 
 
 def utc_now():
@@ -56,6 +57,19 @@ class OidcIdentity(db.Model):
     user = db.relationship("User", back_populates="oidc_identities")
 
 
+class RegistrationAdmin(db.Model):
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), primary_key=True)
+
+
+class Invite(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    token_digest = db.Column(db.String(64), unique=True, nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    legacy_owner = db.Column(db.Boolean, nullable=False, default=False)
+    revoked_at = db.Column(db.DateTime)
+    used_at = db.Column(db.DateTime)
+
+
 class RegistrationGate(db.Model):
     """Single-row database guard for first-user registration."""
 
@@ -63,9 +77,40 @@ class RegistrationGate(db.Model):
     claimed_at = db.Column(db.DateTime, nullable=False, default=utc_now)
 
 
-@login_manager.user_loader
-def load_user(user_id):
-    return db.session.get(User, int(user_id))
+class PasswordThrottleGate(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+
+
+class PasswordAttempt(db.Model):
+    __table_args__ = (
+        db.Index("ix_password_attempt_name", "purpose", "username"),
+        db.Index("ix_password_attempt_source", "purpose", "source"),
+    )
+
+    id = db.Column(db.String(43), primary_key=True, default=lambda: token_urlsafe(32))
+    purpose = db.Column(db.String(20), nullable=False)
+    username = db.Column(db.String(64))
+    source = db.Column(db.String(64), nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)
+    failed = db.Column(db.Boolean, nullable=False, default=False)
+
+
+class ServerSession(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    token_digest = db.Column(db.String(64), nullable=False, unique=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True)
+    auth_method = db.Column(db.String(12), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    revoked_at = db.Column(db.DateTime)
+    revocation_scope = db.Column(db.String(7))
+
+
+class OidcLinkApproval(db.Model):
+    state_digest = db.Column(db.String(64), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False)
+    session_id = db.Column(db.Integer, db.ForeignKey("server_session.id", ondelete="CASCADE"), nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)
 
 
 class Month(db.Model):
@@ -73,6 +118,7 @@ class Month(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
     name = db.Column(db.String(50), nullable=False)
     archived = db.Column(db.Boolean, default=False)
+    trash_token = db.Column(db.String(32), nullable=True)
     created_at = db.Column(db.DateTime, default=utc_now)
 
     user = db.relationship("User", back_populates="months")
@@ -101,6 +147,7 @@ class Account(db.Model):
 
 class Bill(db.Model):
     id = db.Column(db.Integer, primary_key=True)
+    audit_reference = db.Column(db.String(32), unique=True, nullable=True)
     account_id = db.Column(db.Integer, db.ForeignKey("account.id"), nullable=False)
     linked_income_id = db.Column(db.Integer, db.ForeignKey("income.id"), nullable=True)
     transfer_account_id = db.Column(db.Integer, db.ForeignKey("account.id"), nullable=True, index=True)
@@ -114,6 +161,20 @@ class Bill(db.Model):
 
     linked_income = db.relationship("Income", foreign_keys=[linked_income_id], uselist=False)
     transfer_account = db.relationship("Account", foreign_keys=[transfer_account_id])
+
+
+class BillChange(db.Model):
+    """An append-only record of a direct bill mutation until workspace disposal."""
+
+    __table_args__ = (db.Index("ix_bill_change_month_id_id", "month_id", "id"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    month_id = db.Column(db.Integer, db.ForeignKey("month.id", ondelete="CASCADE"), nullable=False)
+    actor_user_id = db.Column(db.Integer, nullable=False)
+    bill_reference = db.Column(db.String(32), nullable=False)
+    action = db.Column(db.String(6), nullable=False)
+    occurred_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+    summary = db.Column(db.String(160), nullable=False)
 
 
 class Income(db.Model):

@@ -96,7 +96,7 @@ def test_existing_rows_are_preserved_and_assigned_to_first_user(tmp_path, migrat
     assert months == [(11, "January", 3), (12, "February", 3)]
     assert accounts == [(20, 11, "Current")]
     assert users == [(3, "first"), (8, "second")]
-    assert versions == [(1,), (2,), (3,), (4,), (5,), (6,), (7,)]
+    assert versions == [(1,), (2,), (3,), (4,), (5,), (6,), (7,), (8,), (9,)]
     with engine.connect() as connection:
         assert connection.execute(text("SELECT id FROM registration_gate")).scalars().all() == [1]
     engine.dispose()
@@ -153,6 +153,8 @@ def test_fresh_database_stays_free_of_legacy_owner(tmp_path, migrations):
             5,
             6,
             7,
+            8,
+            9,
         ]
         assert connection.execute(text("SELECT COUNT(*) FROM registration_gate")).scalar_one() == 0
     engine.dispose()
@@ -201,7 +203,7 @@ def test_oidc_identity_table_is_added_without_changing_existing_users(tmp_path, 
         versions = connection.execute(text("SELECT version FROM schema_migration ORDER BY version")).scalars().all()
 
     assert users_after == users_before
-    assert versions == [1, 2, 3, 4, 5, 6, 7]
+    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9]
     engine.dispose()
 
 
@@ -215,7 +217,7 @@ def test_parallel_startup_only_migrates_once(tmp_path, migrations):
             future.result()
 
     with engine.connect() as connection:
-        assert connection.execute(text("SELECT COUNT(*) FROM schema_migration")).scalar_one() == 7
+        assert connection.execute(text("SELECT COUNT(*) FROM schema_migration")).scalar_one() == 9
         assert connection.execute(text("SELECT COUNT(*) FROM user")).scalar_one() == 1
         assert connection.execute(text("SELECT COUNT(*) FROM month WHERE user_id IS NULL")).scalar_one() == 0
     engine.dispose()
@@ -268,7 +270,7 @@ def test_legacy_account_geometry_is_preserved_and_normalized(tmp_path, migration
         (24, "Missing geometry", 0, 0, 400, 350),
     ]
     assert normalized_twice == normalized_once
-    assert versions == [1, 2, 3, 4, 5, 6, 7]
+    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9]
     engine.dispose()
 
 
@@ -323,6 +325,8 @@ def test_transfer_destination_is_added_and_backfilled(tmp_path, migrations):
         ).one()
         income = connection.execute(text("SELECT id, account_id, name FROM income")).one()
 
+    assert "audit_reference" in bill_columns
+    assert "ix_bill_audit_reference" in bill_indexes
     assert "transfer_account_id" in bill_columns
     assert "ix_bill_transfer_account_id" in bill_indexes
     assert any(
@@ -350,6 +354,9 @@ def test_legacy_sqlite_owner_constraints_are_enforced(tmp_path, migrations):
         connection.execute(text("DELETE FROM user WHERE id = 3"))
 
     with engine.connect() as connection:
-        assert connection.execute(text("SELECT COUNT(*) FROM month")).scalar_one() == 2
+        assert connection.execute(text("SELECT archived, trash_token FROM month ORDER BY id")).all() == [
+            (0, None),
+            (1, None),
+        ]
         assert connection.execute(text("SELECT COUNT(*) FROM user")).scalar_one() == 2
     engine.dispose()
