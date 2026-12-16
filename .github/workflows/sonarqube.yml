@@ -5,7 +5,8 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened]
+    # edited: re-analyse when a stacked PR is retargeted to main.
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
