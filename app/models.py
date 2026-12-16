@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
+from secrets import token_urlsafe
 
 from flask_login import UserMixin
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .extensions import db, login_manager
+from .extensions import db
 
 
 def utc_now():
@@ -63,9 +64,33 @@ class RegistrationGate(db.Model):
     claimed_at = db.Column(db.DateTime, nullable=False, default=utc_now)
 
 
-@login_manager.user_loader
-def load_user(user_id):
-    return db.session.get(User, int(user_id))
+class PasswordThrottleGate(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+
+
+class PasswordAttempt(db.Model):
+    __table_args__ = (
+        db.Index("ix_password_attempt_name", "purpose", "username"),
+        db.Index("ix_password_attempt_source", "purpose", "source"),
+    )
+
+    id = db.Column(db.String(43), primary_key=True, default=lambda: token_urlsafe(32))
+    purpose = db.Column(db.String(20), nullable=False)
+    username = db.Column(db.String(64))
+    source = db.Column(db.String(64), nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)
+    failed = db.Column(db.Boolean, nullable=False, default=False)
+
+
+class ServerSession(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    token_digest = db.Column(db.String(64), nullable=False, unique=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True)
+    auth_method = db.Column(db.String(12), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    revoked_at = db.Column(db.DateTime)
+    revocation_scope = db.Column(db.String(7))
 
 
 class Month(db.Model):
